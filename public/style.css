@@ -1,0 +1,58 @@
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#111;color:#f5f5f5;padding-bottom:84px}
+.hidden{display:none!important}
+.top{position:sticky;top:0;z-index:10;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#000;border-bottom:3px solid #ffd400;padding:14px 16px}
+.brand{font-weight:900;font-size:20px}.brand span{color:#ffd400}
+.sync{font-size:12px;color:#bbb;text-align:right}
+main{max-width:720px;margin:0 auto;padding:16px}
+h2{font-size:18px;margin:22px 0 10px}
+.card{background:#1c1c1c;border:1px solid #333;border-radius:16px;padding:16px;margin:12px 0}
+.hero{border:2px solid #ffd400;text-align:center}
+.label{font-size:13px;color:#bbb;text-transform:uppercase;letter-spacing:.04em}
+.meta{font-size:52px;font-weight:900;color:#ffd400;line-height:1.1;margin:8px 0;word-break:break-word}
+.num{font-size:24px;font-weight:800;margin-top:6px}
+.muted{color:#aaa;font-weight:400;font-size:14px}
+.deficit{background:#5a0d0d;border:1px solid #ff5252;color:#ffd7d7;border-radius:12px;padding:12px;margin:12px 0;font-weight:700}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row{display:flex;gap:10px;margin-top:14px}
+input,select,textarea{width:100%;min-height:52px;border-radius:12px;border:1px solid #444;background:#0d0d0d;color:#fff;padding:12px;font-size:17px}
+textarea{resize:vertical}
+.row input{flex:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:12px 18px;border-radius:14px;border:1px solid #555;background:#262626;color:#fff;font-size:16px;font-weight:700;cursor:pointer;text-align:center}
+.btn.primary{background:#ffd400;color:#000;border-color:#ffd400}
+.btn.big{width:100%;min-height:60px;font-size:18px;margin:8px 0}
+.btn.danger{background:#3a0d0d;border-color:#ff5252;color:#ffb3b3}
+.btn.small{min-height:48px;padding:8px 14px;font-size:15px}
+.form label{display:block;margin:12px 0;font-weight:600}
+.form label input,.form label select{margin-top:6px}
+.check{display:flex!important;align-items:center;gap:10px}
+.check input{width:26px;min-height:26px}
+.steps{margin:0 0 8px;padding-left:22px;line-height:1.7;font-size:16px}
+.item{background:#1c1c1c;border:1px solid #333;border-radius:16px;padding:14px;margin:10px 0}
+.item.overdue{border:2px solid #ff5252;background:#2a0d0d}
+.item .head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.item .name{font-weight:800;font-size:18px;overflow-wrap:anywhere}
+.item .amount{font-weight:900;color:#ffd400;font-size:20px;white-space:nowrap}
+.item .sub{color:#bbb;margin-top:6px;line-height:1.5}
+.item .actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap}
+.item .actions .btn{flex:1}
+.owner-toggle{display:flex;gap:10px;margin:14px 0}
+.owner-btn{flex:1;min-height:56px;border-radius:14px;border:2px solid #555;background:#262626;color:#fff;font-size:17px;font-weight:800;cursor:pointer}
+.owner-btn.selected{background:#ffd400;color:#000;border-color:#ffd400}
+.owner-btn.selected.third{background:#ff5252;color:#fff;border-color:#ff5252}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;grid-template-columns:repeat(5,1fr);background:#000;border-top:2px solid #ffd400;padding-bottom:env(safe-area-inset-bottom)}
+.tab{min-height:64px;background:none;border:none;color:#bbb;font-size:14px;font-weight:700;cursor:pointer}
+.tab.selected{color:#ffd400}
+.toast{position:fixed;left:16px;right:16px;bottom:92px;z-index:20;background:#ffd400;color:#000;font-weight:800;border-radius:14px;padding:14px;text-align:center}
+.warn{background:#4a3a00;border:1px solid #ffd400;border-radius:14px;padding:14px;line-height:1.5}
+.error{color:#ff8a8a;font-weight:700}
+.lock{position:fixed;inset:0;z-index:50;background:#000;display:flex;align-items:center;justify-content:center;padding:20px}
+.lock-box{width:100%;max-width:420px;background:#1c1c1c;border:2px solid #ffd400;border-radius:20px;padding:24px;text-align:center}
+.lock-box input{margin:14px 0;text-align:center;font-size:22px}
+.workdays{display:flex;gap:8px;flex-wrap:wrap}
+.workdays button{min-width:52px;min-height:52px;border-radius:12px;border:2px solid #555;background:#262626;color:#fff;font-weight:800;cursor:pointer}
+.workdays button.selected{background:#ffd400;color:#000;border-color:#ffd400}
+.file-btn{cursor:pointer}
+.empty{color:#999;padding:18px;text-align:center}
+@media(min-width:768px){main{max-width:860px}.meta{font-size:64px}}

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Dívidas do Casal</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="lock" class="lock hidden">
+  <div class="lock-box">
+    <h1>Dívidas do Casal</h1>
+    <p>Digite a senha de vocês. Ela fica guardada só neste aparelho.</p>
+    <input id="lock-password" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Senha">
+    <button id="lock-btn" class="btn primary big">Entrar</button>
+    <p id="lock-error" class="error"></p>
+  </div>
+</div>
+
+<header class="top">
+  <div class="brand">Dívidas <span>do Casal</span></div>
+  <div id="sync" class="sync">carregando…</div>
+</header>
+
+<main id="app">
+  <section id="screen-inicio" class="screen">
+    <div id="overdue-box"></div>
+    <div class="card hero">
+      <div class="label">Meta de hoje — faturar bruto</div>
+      <div id="meta-value" class="meta">R$ 0,00</div>
+      <div id="meta-detail" class="muted"></div>
+      <div id="meta-deficit" class="deficit hidden"></div>
+      <div class="row">
+        <input id="earn-input" inputmode="decimal" placeholder="Faturei hoje: ex. 150">
+        <button id="earn-btn" class="btn primary">Registrar</button>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card"><div class="label">Total das dívidas</div><div id="total-debts" class="num">R$ 0,00</div></div>
+      <div class="card"><div class="label">Guardado</div><div id="reserve-value" class="num">R$ 0,00</div></div>
+      <div class="card"><div class="label">Este mês</div><div id="this-month" class="num">R$ 0,00</div></div>
+      <div class="card"><div class="label">Mês que vem</div><div id="next-month" class="num">R$ 0,00</div></div>
+    </div>
+    <h2>Próximos vencimentos</h2>
+    <div id="timeline"></div>
+  </section>
+
+  <section id="screen-dividas" class="screen hidden">
+    <h2>Nossas dívidas</h2>
+    <div id="debts-list"></div>
+    <h2>De terceiros <span class="muted">(não conta em nada)</span></h2>
+    <div id="third-list"></div>
+    <h2>Quitadas</h2>
+    <div id="done-list"></div>
+  </section>
+
+  <section id="screen-adicionar" class="screen hidden">
+    <h2>Adicionar</h2>
+    <button id="open-import" class="btn primary big">📋 Colar banco — importar dos prints</button>
+    <div id="import-box" class="card hidden">
+      <ol class="steps">
+        <li>Toque em <b>Copiar prompt pra IA</b>.</li>
+        <li>Mande o prompt pra IA junto com os prints do banco/cartão.</li>
+        <li>Cole a resposta da IA aqui embaixo e confira.</li>
+      </ol>
+      <button id="copy-prompt" class="btn primary big">Copiar prompt pra IA</button>
+      <textarea id="import-text" rows="7" placeholder="Cole aqui a resposta da IA…"></textarea>
+      <button id="parse-import" class="btn big">Conferir o que veio</button>
+      <div id="import-preview"></div>
+    </div>
+
+    <h2>Na mão</h2>
+    <form id="manual-form" class="card form">
+      <label>Nome<input name="name" required placeholder="Ex.: Moto, Luz, Cartão Nubank"></label>
+      <label>Categoria
+        <select name="category"><option>Moradia</option><option>Transporte</option><option>Cartão</option><option>Alimentação</option><option>Saúde</option><option>Educação</option><option selected>Outros</option></select>
+      </label>
+      <label>Tipo
+        <select name="type" id="manual-type">
+          <option value="parcelada">Parcelada</option>
+          <option value="fixa">Conta fixa mensal (água, luz…)</option>
+          <option value="cartao">Compra no cartão</option>
+          <option value="avulsa">Avulsa / uma vez</option>
+        </select>
+      </label>
+      <label>Valor da parcela / do mês<input name="amount" inputmode="decimal" required placeholder="299,90"></label>
+      <div class="grid2">
+        <label>Parcela atual<input name="currentInstallment" inputmode="numeric" value="1"></label>
+        <label>Total de parcelas<input name="totalInstallments" inputmode="numeric" value="1"></label>
+      </div>
+      <label>Próximo vencimento<input name="nextDue" type="date"></label>
+      <label id="manual-card-wrap" class="hidden">Cartão<select name="cardId" id="manual-card"></select></label>
+      <label id="manual-purchase-wrap" class="hidden">Data da compra<input name="purchaseDate" type="date"></label>
+      <label class="check"><input type="checkbox" name="variable"> Valor varia todo mês (luz, água)</label>
+      <div class="owner-toggle" role="group" aria-label="Dono da dívida">
+        <button type="button" class="owner-btn selected" data-owner="nossa">É nossa</button>
+        <button type="button" class="owner-btn" data-owner="terceiro">Não é nossa</button>
+      </div>
+      <button class="btn primary big" type="submit">Salvar dívida</button>
+    </form>
+  </section>
+
+  <section id="screen-gastos" class="screen hidden">
+    <h2>Onde gasta mais <span class="muted">(por mês)</span></h2>
+    <div id="by-category"></div>
+    <h2>Simular compra</h2>
+    <form id="sim-form" class="card form">
+      <label>Preço total<input name="price" inputmode="decimal" required placeholder="1200"></label>
+      <div class="grid2">
+        <label>Parcelas<input name="installments" inputmode="numeric" value="10"></label>
+        <label>Primeiro vencimento<input name="firstDue" type="date"></label>
+      </div>
+      <button class="btn primary big" type="submit">Simular</button>
+      <div id="sim-result"></div>
+    </form>
+    <h2>Histórico</h2>
+    <div id="history-list"></div>
+  </section>
+
+  <section id="screen-ajustes" class="screen hidden">
+    <h2>Ajustes</h2>
+    <div id="password-warning" class="warn hidden">⚠️ Sem senha configurada: qualquer pessoa com o link vê e altera as dívidas de vocês. Configure a variável <b>SITE_PASSWORD</b> no Netlify para proteger.</div>
+    <form id="settings-form" class="card form">
+      <div class="grid2">
+        <label>Teto bruto/dia (R$)<input name="ceiling" inputmode="decimal"></label>
+        <label>Guardado hoje (R$)<input name="reserve" inputmode="decimal"></label>
+        <label>Combustível/dia (R$)<input name="fuelPerDay" inputmode="decimal"></label>
+        <label>Manutenção/dia (R$)<input name="maintenancePerDay" inputmode="decimal"></label>
+        <label>Piso da reserva (R$)<input name="reserveFloor" inputmode="decimal"></label>
+      </div>
+      <label>Dias que roda</label>
+      <div id="workdays" class="workdays"></div>
+      <button class="btn primary big" type="submit">Salvar ajustes</button>
+    </form>
+
+    <h2>Cartões</h2>
+    <div id="cards-list"></div>
+    <form id="card-form" class="card form">
+      <label>Nome do cartão<input name="name" required placeholder="Ex.: Nubank"></label>
+      <div class="grid2">
+        <label>Fecha dia<input name="closingDay" inputmode="numeric" required placeholder="10"></label>
+        <label>Vence dia<input name="dueDay" inputmode="numeric" required placeholder="15"></label>
+      </div>
+      <button class="btn primary big" type="submit">Salvar cartão</button>
+    </form>
+
+    <h2>Salário CLT</h2>
+    <div id="incomes-list"></div>
+    <form id="income-form" class="card form">
+      <label>Nome<input name="name" value="Salário"></label>
+      <div class="grid2">
+        <label>Valor (R$)<input name="amount" inputmode="decimal" required placeholder="1500"></label>
+        <label>Cai dia<input name="day" inputmode="numeric" required placeholder="5"></label>
+      </div>
+      <button class="btn primary big" type="submit">Salvar salário</button>
+    </form>
+
+    <h2>Backup</h2>
+    <div class="card">
+      <button id="export-btn" class="btn big">Exportar backup (JSON)</button>
+      <label class="btn big file-btn">Importar backup<input id="import-file" type="file" accept="application/json" hidden></label>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button data-screen="inicio" class="tab selected">Início</button>
+  <button data-screen="dividas" class="tab">Dívidas</button>
+  <button data-screen="adicionar" class="tab">Adicionar</button>
+  <button data-screen="gastos" class="tab">Gastos</button>
+  <button data-screen="ajustes" class="tab">Ajustes</button>
+</nav>
+<div id="toast" class="toast hidden"></div>
+<script src="motor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
