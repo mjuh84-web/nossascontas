@@ -5,12 +5,18 @@ let version = 0;
 let passwordProtected = false;
 let dirty = false;
 let saveTimer = null;
+let saving = false;
+let saveQueued = false;
 let previewItems = [];
 let manualOwner = 'nossa';
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const today = () => M.todayISO();
-const fmt = v => 'R$ ' + (Number(v) || 0).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const fmt = v => {
+  const n = Number(v) || 0;
+  const parts = Math.abs(n).toFixed(2).split('.');
+  return (n < 0 ? '-R$ ' : 'R$ ') + parts[0].replace(/\B(?=(\d{3})+$)/g, '.') + ',' + parts[1];
+};
 const fmtDate = s => s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : '—';
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -38,7 +44,7 @@ async function load(showLockOn401) {
     }
     const data = await r.json();
     passwordProtected = !!data.passwordProtected;
-    if (data.state) { state = Object.assign(M.emptyState(), data.state); }
+    if (data.state) { state = M.sanitizeState(data.state); }
     version = data.version || 0;
     dirty = false;
     $('#lock').classList.add('hidden');
@@ -46,54 +52,86 @@ async function load(showLockOn401) {
     render();
     return true;
   } catch (e) {
-    setSync('sem conexão — tentando de novo');
+    const draft = localStorage.getItem('dc-rascunho');
+    if (draft && !dirty) {
+      try {
+        const d = JSON.parse(draft);
+        if (d && d.state) { state = M.sanitizeState(d.state); version = d.version || 0; dirty = true; render(); }
+      } catch (err) { /* rascunho inválido é ignorado */ }
+    }
+    setSync(dirty ? 'sem conexão — alteração guardada neste aparelho' : 'sem conexão — tentando de novo');
     return false;
   }
 }
 
 function scheduleSave() {
   dirty = true;
+  try { localStorage.setItem('dc-rascunho', JSON.stringify({ version, state })); } catch (e) { /* sem espaço */ }
   setSync('salvando…');
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 400);
 }
 async function save() {
+  if (saving) { saveQueued = true; return; }
+  saving = true;
+  const sentVersion = version;
+  const sentState = JSON.stringify(state);
   try {
     const r = await fetch('/api/state', {
       method: 'PUT', headers: headers(),
-      body: JSON.stringify({ baseVersion: version, state })
+      body: JSON.stringify({ baseVersion: sentVersion, state: JSON.parse(sentState) })
     });
     const data = await r.json();
     if (r.status === 409) {
-      /* Outro aparelho alterou: recarrega sem sobrescrever. */
-      if (data.state) state = Object.assign(M.emptyState(), data.state);
+      /* Outro aparelho alterou: mantém a versão dele e reaplica só
+         itens novos deste aparelho (ids que ele não tem), sem
+         ressuscitar exclusões nem sobrescrever edições dele. */
+      const local = state;
+      const remote = M.sanitizeState(data.state);
+      ['cards', 'debts', 'incomes'].forEach(k => {
+        const ids = new Set(remote[k].map(x => x.id));
+        local[k].forEach(x => { if (!ids.has(x.id)) remote[k].push(x); });
+      });
+      const histIds = new Set(remote.history.map(x => x.id));
+      local.history.forEach(x => { if (!histIds.has(x.id)) remote.history.push(x); });
+      state = remote;
       version = data.version || version;
-      dirty = false;
+      dirty = true;
       render();
-      setSync('sincronizado ✓');
-      toast('O outro aparelho alterou agora. Recarreguei a versão mais nova — confira e refaça se precisar.');
+      toast('O outro aparelho alterou agora. Juntei os itens novos dos dois — confira.');
+      saveQueued = true;
       return;
     }
     if (r.status === 401) { $('#lock').classList.remove('hidden'); return; }
     if (!r.ok) throw new Error(data.error || 'erro');
     version = data.version;
-    dirty = false;
-    setSync('sincronizado ✓');
+    if (JSON.stringify(state) === sentState) {
+      dirty = false;
+      localStorage.removeItem('dc-rascunho');
+      setSync('sincronizado ✓');
+    } else {
+      saveQueued = true;
+    }
   } catch (e) {
-    setSync('não salvou — sem conexão');
+    setSync('não salvou — sem conexão, guardado neste aparelho');
     setTimeout(() => { if (dirty) save(); }, 5000);
+  } finally {
+    saving = false;
+    if (saveQueued) { saveQueued = false; setTimeout(save, 300); }
   }
 }
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 /* Sincronização: polling curto + ao voltar para a aba */
 setInterval(async () => {
-  if (dirty || document.hidden) return;
+  const editing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName || '');
+  if (dirty || document.hidden || editing) return;
   try {
     const r = await fetch('/api/state', { headers: headers(), cache: 'no-store' });
     if (!r.ok) return;
     const data = await r.json();
     if (data.version !== version && data.state) {
-      state = Object.assign(M.emptyState(), data.state);
+      state = M.sanitizeState(data.state);
       version = data.version;
       render();
       setSync('sincronizado ✓');
@@ -117,7 +155,7 @@ function debtSub(d) {
   if (d.partialPaid) parts.push('já pagou ' + fmt(d.partialPaid) + ' desta parcela');
   if (d.cardId) {
     const c = state.cards.find(x => x.id === d.cardId);
-    if (c) parts.push('cartão ' + c.name + ' (fecha ' + c.closingDay + ', vence ' + c.dueDay + ')');
+    if (c) parts.push('cartão ' + c.name + (c.closingDay && c.dueDay ? ' (fecha ' + c.closingDay + ', vence ' + c.dueDay + ')' : ''));
   }
   return parts.join(' · ');
 }
@@ -127,8 +165,11 @@ function debtItem(d, withActions) {
     '<div class="head"><div class="name">' + esc(d.name) + '</div><div class="amount">' + fmt(d.amount) + '</div></div>' +
     '<div class="sub">' + esc(d.category || 'Outros') + ' · ' + esc(debtSub(d)) + (overdue ? ' · <b>VENCIDA</b>' : '') + '</div>' +
     (withActions ? '<div class="actions">' +
-      '<button class="btn primary" data-pay="' + d.id + '">Paguei</button>' +
-      '<button class="btn" data-partial="' + d.id + '">Parcial</button>' +
+      (d.owner !== 'terceiro' && d.status !== 'quitada'
+        ? '<button class="btn primary" data-pay="' + d.id + '">Paguei</button>' +
+          '<button class="btn" data-partial="' + d.id + '">Parcial</button>' +
+          '<button class="btn" data-edit-debt="' + d.id + '">Editar</button>'
+        : '') +
       '<button class="btn danger" data-del="' + d.id + '">Apagar</button></div>' : '') +
     '</div>';
 }
@@ -159,18 +200,18 @@ function render() {
 
   let events = [];
   state.debts.forEach(d => { events = events.concat(M.occurrences(d, state.cards, 3)); });
-  events = events.filter(e => e.date >= today()).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 12);
+  events = events.sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 12);
   $('#timeline').innerHTML = events.length ? events.map(e =>
     '<div class="item"><div class="head"><div class="name">' + esc(e.name) + '</div><div class="amount">' + fmt(e.amount) + '</div></div>' +
-    '<div class="sub">' + fmtDate(e.date) + (e.installment ? ' · parcela ' + e.installment : '') + (e.estimated ? ' · valor estimado' : '') + '</div></div>'
+    '<div class="sub">' + fmtDate(e.date) + (e.date < today() ? ' · <b>VENCIDA</b>' : '') + (e.installment ? ' · parcela ' + e.installment : '') + (e.estimated ? ' · valor estimado' : '') + '</div></div>'
   ).join('') : '<div class="empty">Nada vencendo. Cadastre em Adicionar.</div>';
 
   const ours = state.debts.filter(d => d.owner !== 'terceiro' && d.status !== 'quitada');
   const third = state.debts.filter(d => d.owner === 'terceiro' && d.status !== 'quitada');
   const done = state.debts.filter(d => d.status === 'quitada');
   $('#debts-list').innerHTML = ours.length ? ours.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma dívida cadastrada.</div>';
-  $('#third-list').innerHTML = third.length ? third.map(d => debtItem(d, false)).join('') : '<div class="empty">Nenhuma de terceiro.</div>';
-  $('#done-list').innerHTML = done.length ? done.map(d => debtItem(d, false)).join('') : '<div class="empty">Nenhuma quitada ainda.</div>';
+  $('#third-list').innerHTML = third.length ? third.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma de terceiro.</div>';
+  $('#done-list').innerHTML = done.length ? done.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma quitada ainda.</div>';
 
   const cats = M.byCategory(state);
   $('#by-category').innerHTML = cats.length ? cats.map(c =>
@@ -192,11 +233,11 @@ function render() {
 
   $('#cards-list').innerHTML = state.cards.length ? state.cards.map(c =>
     '<div class="item"><div class="head"><div class="name">' + esc(c.name) + '</div></div>' +
-    '<div class="sub">Fecha dia ' + c.closingDay + ' · vence dia ' + c.dueDay + '</div>' +
+    '<div class="sub">' + (c.closingDay ? 'Fecha dia ' + c.closingDay : 'Fechamento não informado') + ' · ' + (c.dueDay ? 'vence dia ' + c.dueDay : 'vencimento não informado') + '</div>' +
     '<div class="actions"><button class="btn" data-edit-card="' + c.id + '">Editar</button>' +
     '<button class="btn danger" data-del-card="' + c.id + '">Apagar</button></div></div>'
   ).join('') : '<div class="empty">Nenhum cartão. Cadastre abaixo.</div>';
-  $('#manual-card').innerHTML = state.cards.map(c => '<option value="' + c.id + '">' + esc(c.name) + ' (fecha ' + c.closingDay + ', vence ' + c.dueDay + ')</option>').join('');
+  $('#manual-card').innerHTML = state.cards.map(c => '<option value="' + c.id + '">' + esc(c.name) + (c.closingDay && c.dueDay ? ' (fecha ' + c.closingDay + ', vence ' + c.dueDay + ')' : '') + '</option>').join('');
 
   $('#incomes-list').innerHTML = state.incomes.length ? state.incomes.map(i => {
     const received = (i.receivedMonths || []).includes(M.monthKey(today()));
@@ -238,6 +279,23 @@ function bindDynamic() {
     toast('Parcial registrado.');
     changed();
   });
+  $$('[data-edit-debt]').forEach(b => b.onclick = () => {
+    const d = state.debts.find(x => x.id === b.dataset.editDebt);
+    if (!d) return;
+    const name = prompt('Nome:', d.name);
+    if (name == null || !name.trim()) return;
+    const amount = M.parseBRNumber(prompt('Valor da parcela/mês:', String(d.amount).replace('.', ',')));
+    if (amount == null || amount <= 0) { toast('Valor inválido.'); return; }
+    const due = prompt('Próximo vencimento (dd/mm/aaaa):', d.nextDue ? fmtDate(d.nextDue) : '');
+    if (due == null) return;
+    const nextDue = due.trim() ? M.parseBRDate(due) : d.nextDue;
+    if (due.trim() && !nextDue) { toast('Data inválida.'); return; }
+    d.name = name.trim();
+    d.amount = amount;
+    if (nextDue) { d.nextDue = nextDue; d.dueDay = +nextDue.slice(8, 10); }
+    toast('Dívida atualizada.');
+    changed();
+  });
   $$('[data-del]').forEach(b => b.onclick = () => {
     const d = state.debts.find(x => x.id === b.dataset.del);
     if (!confirm('Apagar ' + d.name + '? Fica registrado no histórico.')) return;
@@ -257,26 +315,40 @@ function bindDynamic() {
     changed();
   });
   $$('[data-del-card]').forEach(b => b.onclick = () => {
-    if (!confirm('Apagar este cartão? As compras dele ficam sem cartão.')) return;
+    const card = state.cards.find(x => x.id === b.dataset.delCard);
+    if (!confirm('Apagar este cartão? As compras dele ficam com o vencimento atual, sem cartão.')) return;
+    state.debts.forEach(d => {
+      if (d.cardId === b.dataset.delCard) {
+        if (!d.nextDue) d.nextDue = M.debtNextDue(d, state.cards, today());
+        d.dueDay = d.dueDay || (card && card.dueDay) || null;
+        d.cardId = null;
+      }
+    });
     state.cards = state.cards.filter(x => x.id !== b.dataset.delCard);
+    state.history.unshift({ id: uid('h'), date: today(), text: 'Apagou o cartão ' + (card ? card.name : '') });
     changed();
   });
   $$('[data-receive]').forEach(b => b.onclick = () => {
     const i = state.incomes.find(x => x.id === b.dataset.receive);
     i.receivedMonths = i.receivedMonths || [];
+    if (i.receivedMonths.includes(M.monthKey(today()))) return;
     i.receivedMonths.push(M.monthKey(today()));
     state.settings.reserve = M.round2((state.settings.reserve || 0) + i.amount);
     state.history.unshift({ id: uid('h'), date: today(), text: i.name + ' caiu: ' + fmt(i.amount) });
     changed();
   });
   $$('[data-del-income]').forEach(b => b.onclick = () => {
+    const i = state.incomes.find(x => x.id === b.dataset.delIncome);
+    if (!confirm('Apagar o salário ' + (i ? i.name : '') + '?')) return;
     state.incomes = state.incomes.filter(x => x.id !== b.dataset.delIncome);
     changed();
   });
   $$('#workdays button').forEach(b => b.onclick = () => {
     const day = +b.dataset.day;
     const wd = state.settings.workDays || [1, 2, 3, 4, 5];
-    state.settings.workDays = wd.includes(day) ? wd.filter(d => d !== day) : wd.concat(day).sort();
+    const next = wd.includes(day) ? wd.filter(d => d !== day) : wd.concat(day).sort();
+    if (!next.length) { toast('Precisa de pelo menos um dia de trabalho.'); return; }
+    state.settings.workDays = next;
     changed();
   });
 }
@@ -289,16 +361,23 @@ $$('.tab').forEach(t => t.onclick = () => {
 });
 
 /* ---------- Senha ---------- */
-$('#lock-btn').onclick = async () => {
+async function tryLock() {
+  if (!$('#lock-password').value) { $('#lock-error').textContent = 'Digite a senha.'; return; }
   localStorage.setItem('dc-senha', $('#lock-password').value);
   const ok = await load(false);
-  if (!ok) { $('#lock-error').textContent = 'Senha errada. Tenta de novo.'; localStorage.removeItem('dc-senha'); }
-};
+  if (!ok) { $('#lock-error').textContent = 'Senha errada ou sem conexão. Tenta de novo.'; localStorage.removeItem('dc-senha'); }
+}
+$('#lock-btn').onclick = tryLock;
+$('#lock-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLock(); });
 
 /* ---------- Faturamento ---------- */
+let earnBusy = false;
 $('#earn-btn').onclick = () => {
+  if (earnBusy) return;
   const gross = M.parseBRNumber($('#earn-input').value);
   if (gross == null || gross < 0) { toast('Digite quanto faturou.'); return; }
+  earnBusy = true;
+  setTimeout(() => { earnBusy = false; }, 1200);
   const costs = M.round2((state.settings.fuelPerDay || 0) + (state.settings.maintenancePerDay || 0));
   const net = M.round2(gross - costs);
   state.earnings.push({ id: uid('e'), date: today(), gross });
@@ -310,9 +389,15 @@ $('#earn-btn').onclick = () => {
 };
 
 /* ---------- Adicionar: manual ---------- */
-$$('.owner-btn').forEach(b => b.onclick = () => {
+$('#open-manual').onclick = () => {
+  const form = $('#manual-form');
+  form.classList.toggle('hidden');
+  $('#open-manual').setAttribute('aria-expanded', String(!form.classList.contains('hidden')));
+  if (!form.classList.contains('hidden')) form.scrollIntoView({ behavior: 'smooth' });
+};
+$$('#manual-form .owner-btn').forEach(b => b.onclick = () => {
   manualOwner = b.dataset.owner;
-  $$('.owner-btn').forEach(x => {
+  $$('#manual-form .owner-btn').forEach(x => {
     x.classList.toggle('selected', x === b);
     x.classList.toggle('third', x === b && manualOwner === 'terceiro');
   });
@@ -326,12 +411,15 @@ $('#manual-form').onsubmit = e => {
   e.preventDefault();
   const f = e.target.elements;
   const amount = M.parseBRNumber(f.amount.value);
+  if (!f.name.value.trim()) { toast('Informe o nome.'); return; }
   if (amount == null || amount <= 0) { toast('Valor inválido.'); return; }
   const type = f.type.value;
+  const curI = Math.max(1, parseInt(f.currentInstallment.value, 10) || 1);
+  const totI = type === 'fixa' || type === 'avulsa' ? 1 : Math.max(1, parseInt(f.totalInstallments.value, 10) || 1);
+  if (curI > totI) { toast('Parcela atual maior que o total.'); return; }
   const debt = {
     id: uid('d'), name: f.name.value.trim(), category: f.category.value, type,
-    amount, currentInstallment: Math.max(1, parseInt(f.currentInstallment.value, 10) || 1),
-    totalInstallments: type === 'fixa' ? 1 : Math.max(1, parseInt(f.totalInstallments.value, 10) || 1),
+    amount, currentInstallment: curI, totalInstallments: totI,
     nextDue: f.nextDue.value || null, dueDay: f.nextDue.value ? +f.nextDue.value.slice(8, 10) : null,
     cardId: type === 'cartao' ? (f.cardId.value || null) : null,
     purchaseDate: type === 'cartao' ? (f.purchaseDate.value || today()) : null,
@@ -340,16 +428,21 @@ $('#manual-form').onsubmit = e => {
   };
   if (type === 'cartao' && !debt.cardId) { toast('Cadastre o cartão em Ajustes primeiro.'); return; }
   if (!debt.nextDue && type !== 'cartao') { toast('Informe o próximo vencimento.'); return; }
+  if (M.isDuplicate(state, debt) && !confirm('Já existe dívida igual. Salvar mesmo assim?')) return;
   state.debts.push(debt);
   e.target.reset();
+  $('#manual-card-wrap').classList.add('hidden');
+  $('#manual-purchase-wrap').classList.add('hidden');
   toast('Dívida salva.');
   changed();
 };
 
 /* ---------- Adicionar: Colar banco ---------- */
 $('#open-import').onclick = () => {
-  $('#import-box').classList.toggle('hidden');
-  $('#import-box').scrollIntoView({ behavior: 'smooth' });
+  const box = $('#import-box');
+  box.classList.toggle('hidden');
+  $('#open-import').setAttribute('aria-expanded', String(!box.classList.contains('hidden')));
+  if (!box.classList.contains('hidden')) box.scrollIntoView({ behavior: 'smooth' });
 };
 $('#copy-prompt').onclick = async () => {
   try {
@@ -365,13 +458,18 @@ function renderPreview() {
   const box = $('#import-preview');
   if (!previewItems.length) { box.innerHTML = '<div class="empty">Nada reconhecido. Confira se colou a resposta inteira da IA.</div>'; return; }
   const oursTotal = M.round2(previewItems.filter(i => i.owner === 'nossa' && !i.duplicate).reduce((a, i) => a + (i.amount || 0), 0));
-  box.innerHTML = '<h2>Confira antes de salvar</h2>' +
-    '<p class="muted">Desmarque o que <b>não é de vocês</b>. Total mensal nosso: <b>' + fmt(oursTotal) + '</b></p>' +
+  const skipped = previewItems.filter(i => i.duplicate || i.amount == null).length;
+  box.innerHTML = '<h2>Confira antes de salvar (' + previewItems.length + ')</h2>' +
+    '<p class="muted">Todas já vêm como <b>É nossa</b> — só aperte <b>Não é nossa</b> nas de terceiro. Total mensal nosso: <b>' + fmt(oursTotal) + '</b>' +
+    (skipped ? ' · ' + skipped + ' não entra(m) (duplicada ou sem valor)' : '') + '</p>' +
     previewItems.map((i, idx) =>
       '<div class="item"><div class="head"><div class="name">' + esc(i.name) + '</div><div class="amount">' + fmt(i.amount || 0) + '</div></div>' +
       '<div class="sub">' + esc(i.category) + ' · ' + i.type + (i.totalInstallments > 1 ? ' · parcela ' + i.currentInstallment + '/' + i.totalInstallments : '') +
-      (i.nextDue ? ' · vence ' + fmtDate(i.nextDue) : '') + (i.cardName ? ' · cartão ' + esc(i.cardName) : '') +
-      (i.duplicate ? ' · <b>já existe — não entra de novo</b>' : '') + (i.amount == null ? ' · <b>sem valor no print</b>' : '') + '</div>' +
+      (i.nextDue ? ' · vence ' + fmtDate(i.nextDue) : (i.dueDay ? ' · vence dia ' + i.dueDay : ' · <b>sem vencimento no print</b>')) +
+      (i.cardName ? ' · cartão ' + esc(i.cardName) + (i.closingDay ? ' (fecha ' + i.closingDay + ')' : '') : '') +
+      (i.duplicate ? ' · <b>já existe — não entra de novo</b>' : '') + '</div>' +
+      (i.amount == null ? '<label>Valor da parcela<input inputmode="decimal" data-prev-amount="' + idx + '" placeholder="Ex.: 99,90"></label>' : '') +
+      (!i.nextDue && !i.dueDay ? '<label>Próximo vencimento<input type="date" data-prev-due="' + idx + '"></label>' : '') +
       '<div class="owner-toggle">' +
       '<button type="button" class="owner-btn' + (i.owner === 'nossa' ? ' selected' : '') + '" data-prev-owner="' + idx + ':nossa">É nossa</button>' +
       '<button type="button" class="owner-btn' + (i.owner === 'terceiro' ? ' selected third' : '') + '" data-prev-owner="' + idx + ':terceiro">Não é nossa</button>' +
@@ -383,24 +481,41 @@ function renderPreview() {
     previewItems[+idx].owner = owner;
     renderPreview();
   });
+  $$('[data-prev-amount]').forEach(inp => inp.oninput = () => {
+    previewItems[+inp.dataset.prevAmount].amount = M.parseBRNumber(inp.value);
+  });
+  $$('[data-prev-due]').forEach(inp => inp.onchange = () => {
+    const i = previewItems[+inp.dataset.prevDue];
+    i.nextDue = inp.value || null;
+    i.dueDay = inp.value ? +inp.value.slice(8, 10) : null;
+  });
   $('#save-import').onclick = () => {
-    let saved = 0;
+    let saved = 0, skippedNow = 0;
     previewItems.forEach(i => {
-      if (i.duplicate || i.amount == null) return;
+      if (i.duplicate || i.amount == null || i.amount <= 0) { skippedNow++; return; }
       let cardId = null;
-      if (i.cardName) {
-        let card = state.cards.find(c => c.name.toLowerCase() === i.cardName.toLowerCase());
+      const cardName = M.cleanName(i.cardName || '');
+      if (cardName && /[a-z0-9]/i.test(cardName)) {
+        let card = state.cards.find(c => M.normalizeText(c.name) === M.normalizeText(cardName));
         if (!card) {
-          card = { id: uid('c'), name: i.cardName, closingDay: i.closingDay || 1, dueDay: i.dueDay || 10 };
+          card = { id: uid('c'), name: cardName, closingDay: i.closingDay || null, dueDay: i.dueDay || (i.nextDue ? +i.nextDue.slice(8, 10) : null) };
           state.cards.push(card);
+        } else {
+          if (!card.closingDay && i.closingDay) card.closingDay = i.closingDay;
+          if (!card.dueDay && (i.dueDay || i.nextDue)) card.dueDay = i.dueDay || +i.nextDue.slice(8, 10);
         }
         cardId = card.id;
       }
+      /* Cartão importado sem data: vencimento é a próxima ocorrência
+         do dia informado. NUNCA purchaseDate=hoje, que empurraria a
+         fatura atual para o mês seguinte. */
+      const dueDay = i.dueDay || (i.nextDue ? +i.nextDue.slice(8, 10) : null);
+      const nextDue = i.nextDue || M.nextDueFromDay(dueDay, today());
       state.debts.push({
         id: uid('d'), name: i.name, category: i.category, type: i.type, amount: i.amount,
         currentInstallment: i.currentInstallment, totalInstallments: i.totalInstallments,
-        nextDue: i.nextDue, dueDay: i.dueDay || (i.nextDue ? +i.nextDue.slice(8, 10) : null),
-        cardId, purchaseDate: i.type === 'cartao' ? today() : null,
+        nextDue, dueDay,
+        cardId, purchaseDate: null,
         variable: i.type === 'fixa', owner: i.owner, status: 'ativa', partialPaid: 0, paidMonths: [], realValues: {}
       });
       saved++;
@@ -408,14 +523,23 @@ function renderPreview() {
     previewItems = [];
     $('#import-text').value = '';
     $('#import-preview').innerHTML = '';
-    toast(saved + ' dívida(s) salva(s).');
+    toast(saved + ' dívida(s) salva(s)' + (skippedNow ? ' · ' + skippedNow + ' pulada(s)' : '') + '.');
     changed();
   };
 }
 $('#parse-import').onclick = () => {
-  previewItems = M.parseImport($('#import-text').value)
-    .map(i => Object.assign(i, { duplicate: M.isDuplicate(state, i) }));
+  const seen = [];
+  previewItems = M.parseImport($('#import-text').value).map(i => {
+    const dupState = M.isDuplicate(state, i);
+    const dupBatch = seen.some(x => M.normalizeText(x.name) === M.normalizeText(i.name) &&
+      M.round2(x.amount) === M.round2(i.amount) &&
+      x.totalInstallments === i.totalInstallments &&
+      x.currentInstallment === i.currentInstallment);
+    seen.push(i);
+    return Object.assign(i, { duplicate: dupState || dupBatch });
+  });
   renderPreview();
+  $('#import-preview').scrollIntoView({ behavior: 'smooth' });
 };
 
 /* ---------- Simulador ---------- */
@@ -434,21 +558,28 @@ $('#sim-form').onsubmit = e => {
 $('#settings-form').onsubmit = e => {
   e.preventDefault();
   const f = e.target.elements;
+  let invalid = false;
   ['ceiling', 'reserve', 'fuelPerDay', 'maintenancePerDay', 'reserveFloor'].forEach(k => {
+    if (!f[k].value.trim()) return;
     const v = M.parseBRNumber(f[k].value);
-    if (v != null && v >= 0) state.settings[k] = v;
+    if (v == null || (k !== 'reserve' && v < 0)) { invalid = true; return; }
+    state.settings[k] = v;
   });
+  if (invalid) { toast('Tem valor inválido nos ajustes — confira.'); return; }
+  if (!(state.settings.ceiling > 0)) { toast('O teto precisa ser maior que zero.'); return; }
   toast('Ajustes salvos.');
   changed();
 };
 $('#card-form').onsubmit = e => {
   e.preventDefault();
   const f = e.target.elements;
-  state.cards.push({
-    id: uid('c'), name: f.name.value.trim(),
-    closingDay: Math.min(31, Math.max(1, parseInt(f.closingDay.value, 10) || 1)),
-    dueDay: Math.min(31, Math.max(1, parseInt(f.dueDay.value, 10) || 1))
-  });
+  const name = M.cleanName(f.name.value);
+  const closingDay = M.validDay(f.closingDay.value);
+  const dueDay = M.validDay(f.dueDay.value);
+  if (!name || !/[a-z0-9]/i.test(name)) { toast('Nome do cartão inválido.'); return; }
+  if (!closingDay || !dueDay) { toast('Fechamento e vencimento são dias de 1 a 31.'); return; }
+  if (state.cards.some(c => M.normalizeText(c.name) === M.normalizeText(name))) { toast('Esse cartão já existe — edite ele na lista.'); return; }
+  state.cards.push({ id: uid('c'), name, closingDay, dueDay });
   e.target.reset();
   toast('Cartão salvo.');
   changed();
@@ -458,7 +589,9 @@ $('#income-form').onsubmit = e => {
   const f = e.target.elements;
   const amount = M.parseBRNumber(f.amount.value);
   if (amount == null || amount <= 0) { toast('Valor inválido.'); return; }
-  state.incomes.push({ id: uid('i'), name: f.name.value.trim() || 'Salário', amount, day: Math.min(31, Math.max(1, parseInt(f.day.value, 10) || 1)), receivedMonths: [] });
+  const day = M.validDay(f.day.value);
+  if (!day) { toast('Dia do salário é de 1 a 31.'); return; }
+  state.incomes.push({ id: uid('i'), name: f.name.value.trim() || 'Salário', amount, day, receivedMonths: [] });
   e.target.reset();
   toast('Salário salvo.');
   changed();
@@ -478,12 +611,13 @@ $('#import-file').onchange = e => {
     try {
       const data = JSON.parse(txt);
       const restored = data.state || data;
-      if (!restored || !restored.settings || !Array.isArray(restored.debts)) throw new Error('formato');
+      if (!restored || typeof restored !== 'object' || !Array.isArray(restored.debts)) throw new Error('formato');
       if (!confirm('Restaurar backup? Substitui os dados atuais dos dois aparelhos.')) return;
-      state = Object.assign(M.emptyState(), restored);
+      state = M.sanitizeState(restored);
       toast('Backup restaurado.');
       changed();
     } catch (err) { toast('Arquivo de backup inválido.'); }
+    e.target.value = '';
   });
 };
 

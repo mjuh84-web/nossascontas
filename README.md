@@ -46,3 +46,16 @@ Um estado único do casal fica guardado no servidor (Netlify Blobs). Cada
 alteração salva com número de versão; se os dois alterarem ao mesmo tempo, o
 segundo aparelho recarrega a versão mais nova em vez de sobrescrever por cima,
 e avisa na tela. Backup em **Ajustes → Exportar/Importar backup (JSON)**.
+
+## Correção (auditoria 2026-12-19)
+
+Se o site já está no ar, suba só o ZIP de correção: entre na pasta
+`public` do repositório e arraste `index.html`, `app.js`, `motor.js` e
+`style.css` substituindo os antigos; na raiz, arraste `netlify.toml` e
+`README.md`; entre em `netlify/functions` e arraste `state-core.mjs`.
+Um deploy só. Depois feche e reabra o site nos dois celulares.
+
+Importação: a tela Adicionar já abre no Colar banco; o formulário
+manual fica escondido atrás do botão "Adicionar na mão". Compra de
+cartão importada sem data de vencimento usa o dia de vencimento
+informado (próxima ocorrência), sem empurrar a fatura atual.

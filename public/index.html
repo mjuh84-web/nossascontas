@@ -12,7 +12,7 @@
   <div class="lock-box">
     <h1>Dívidas do Casal</h1>
     <p>Digite a senha de vocês. Ela fica guardada só neste aparelho.</p>
-    <input id="lock-password" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Senha">
+    <label class="sr-only" for="lock-password">Senha</label><input id="lock-password" type="password" autocomplete="current-password" placeholder="Senha">
     <button id="lock-btn" class="btn primary big">Entrar</button>
     <p id="lock-error" class="error"></p>
   </div>
@@ -57,21 +57,21 @@
 
   <section id="screen-adicionar" class="screen hidden">
     <h2>Adicionar</h2>
-    <button id="open-import" class="btn primary big">📋 Colar banco — importar dos prints</button>
-    <div id="import-box" class="card hidden">
+    <button id="open-import" class="btn primary big" aria-expanded="true">📋 Colar banco — importar dos prints</button>
+    <div id="import-box" class="card">
       <ol class="steps">
         <li>Toque em <b>Copiar prompt pra IA</b>.</li>
         <li>Mande o prompt pra IA junto com os prints do banco/cartão.</li>
         <li>Cole a resposta da IA aqui embaixo e confira.</li>
       </ol>
       <button id="copy-prompt" class="btn primary big">Copiar prompt pra IA</button>
-      <textarea id="import-text" rows="7" placeholder="Cole aqui a resposta da IA…"></textarea>
+      <label class="sr-only" for="import-text">Resposta da IA</label><textarea id="import-text" rows="7" placeholder="Cole aqui a resposta da IA…"></textarea>
       <button id="parse-import" class="btn big">Conferir o que veio</button>
       <div id="import-preview"></div>
     </div>
 
-    <h2>Na mão</h2>
-    <form id="manual-form" class="card form">
+    <button id="open-manual" class="btn big" aria-expanded="false">✍️ Adicionar na mão (uma dívida)</button>
+    <form id="manual-form" class="card form hidden">
       <label>Nome<input name="name" required placeholder="Ex.: Moto, Luz, Cartão Nubank"></label>
       <label>Categoria
         <select name="category"><option>Moradia</option><option>Transporte</option><option>Cartão</option><option>Alimentação</option><option>Saúde</option><option>Educação</option><option selected>Outros</option></select>
@@ -164,14 +164,14 @@
   </section>
 </main>
 
-<nav class="tabbar">
+<nav class="tabbar" aria-label="Telas">
   <button data-screen="inicio" class="tab selected">Início</button>
   <button data-screen="dividas" class="tab">Dívidas</button>
   <button data-screen="adicionar" class="tab">Adicionar</button>
   <button data-screen="gastos" class="tab">Gastos</button>
   <button data-screen="ajustes" class="tab">Ajustes</button>
 </nav>
-<div id="toast" class="toast hidden"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <script src="motor.js"></script>
 <script src="app.js"></script>
 </body>

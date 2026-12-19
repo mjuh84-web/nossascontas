@@ -11,8 +11,13 @@ export async function handleState({ method, body, passwordHeader, sitePassword, 
     return { status: 200, json: { version: cur.version, state: cur.state, passwordProtected } };
   }
   if (method === 'PUT') {
-    if (!body || typeof body.baseVersion !== 'number' || !body.state || typeof body.state !== 'object') {
+    if (!body || !Number.isInteger(body.baseVersion) || body.baseVersion < 0 ||
+        !body.state || typeof body.state !== 'object' || Array.isArray(body.state) ||
+        !Array.isArray(body.state.debts) || !Array.isArray(body.state.cards)) {
       return { status: 400, json: { error: 'baseVersion e state são obrigatórios' } };
+    }
+    if (JSON.stringify(body.state).length > 2000000) {
+      return { status: 413, json: { error: 'estado grande demais' } };
     }
     const cur = await store.get();
     const curVersion = cur ? cur.version : 0;

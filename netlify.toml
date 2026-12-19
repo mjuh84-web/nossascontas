@@ -6,3 +6,11 @@
   from = "/api/state"
   to = "/.netlify/functions/state"
   status = 200
+
+# Correção nova não pode ficar presa no cache do celular.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Cache-Control = "no-cache"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "no-referrer"
