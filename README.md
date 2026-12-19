@@ -47,15 +47,21 @@ alteração salva com número de versão; se os dois alterarem ao mesmo tempo, o
 segundo aparelho recarrega a versão mais nova em vez de sobrescrever por cima,
 e avisa na tela. Backup em **Ajustes → Exportar/Importar backup (JSON)**.
 
-## Correção (auditoria 2026-12-19)
+## Correção + layout novo (2026-12-19)
 
-Se o site já está no ar, suba só o ZIP de correção: entre na pasta
-`public` do repositório e arraste `index.html`, `app.js`, `motor.js` e
-`style.css` substituindo os antigos; na raiz, arraste `netlify.toml` e
-`README.md`; entre em `netlify/functions` e arraste `state-core.mjs`.
-Um deploy só. Depois feche e reabra o site nos dois celulares.
+Se o site já está no ar, baixe o ZIP de correção, extraia e, na **raiz do
+repositório no GitHub** (sem entrar em pasta nenhuma), use **Add file →
+Upload files** e arraste **tudo junto de uma vez**: a pasta `public`, a pasta
+`netlify`, o `netlify.toml` e o `README.md`. O GitHub reconhece os caminhos,
+substitui os arquivos certos e faz **um commit só = um deploy só**. Não suba
+pasta por pasta, senão gasta deploy à toa. Depois feche e reabra o site nos
+dois celulares.
 
-Importação: a tela Adicionar já abre no Colar banco; o formulário
-manual fica escondido atrás do botão "Adicionar na mão". Compra de
-cartão importada sem data de vencimento usa o dia de vencimento
-informado (próxima ocorrência), sem empurrar a fatura atual.
+Layout novo: meta de hoje grande no topo; cartões agrupados pelo **total da
+fatura** com selo grande **VENCE dd/mm**, **faltam X dias**, fechamento menor
+e itens só ao tocar em **Ver itens**. Contas fixas no mesmo padrão, com valor
+real do mês editável. Classificação separada: conta fixa mensal, cartão
+parcelado, cartão à vista sem parcela, parcelada fora do cartão, avulsa e
+débito. Débito já saiu da conta: na prévia vem fora do total/meta e, por
+padrão, não é salvo como dívida. Importação continua em Adicionar → Colar
+banco, com prévia É nossa/Não é nossa e tipo corrigível antes de salvar.

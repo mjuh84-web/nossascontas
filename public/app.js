@@ -9,6 +9,7 @@ let saving = false;
 let saveQueued = false;
 let previewItems = [];
 let manualOwner = 'nossa';
+const expandedGroups = new Set();
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const today = () => M.todayISO();
@@ -146,7 +147,11 @@ function changed() { render(); scheduleSave(); }
 function debtSub(d) {
   const parts = [];
   if (d.type === 'fixa') parts.push('conta fixa mensal' + (d.variable ? ' (valor varia)' : ''));
-  else parts.push('parcela ' + (d.currentInstallment || 1) + '/' + (d.totalInstallments || 1));
+  else if (d.type === 'cartao_avista') parts.push('crédito à vista, sem parcela');
+  else if (d.type === 'cartao_parcelado') parts.push('crédito parcelado ' + (d.currentInstallment || 1) + '/' + (d.totalInstallments || 1));
+  else if (d.type === 'debito') parts.push('débito já pago — fora da meta');
+  else if ((d.totalInstallments || 1) > 1) parts.push('parcela ' + (d.currentInstallment || 1) + '/' + (d.totalInstallments || 1));
+  else parts.push('avulsa');
   const next = M.debtNextDue(d, state.cards);
   if (d.status === 'quitada') parts.push('quitada em ' + fmtDate(d.finishedAt));
   else if (next) parts.push('vence ' + fmtDate(next));
@@ -168,10 +173,66 @@ function debtItem(d, withActions) {
       (d.owner !== 'terceiro' && d.status !== 'quitada'
         ? '<button class="btn primary" data-pay="' + d.id + '">Paguei</button>' +
           '<button class="btn" data-partial="' + d.id + '">Parcial</button>' +
+          (d.type === 'fixa' ? '<button class="btn" data-real-value="' + d.id + '">Valor real</button>' : '') +
           '<button class="btn" data-edit-debt="' + d.id + '">Editar</button>'
         : '') +
       '<button class="btn danger" data-del="' + d.id + '">Apagar</button></div>' : '') +
     '</div>';
+}
+
+function dueBadge(date, todayStr) {
+  if (!date) return '<span class="due-badge">SEM VENCIMENTO</span>';
+  return '<span class="due-badge">📅 VENCE ' + date.slice(8, 10) + '/' + date.slice(5, 7) + '</span>' +
+    '<span class="days-badge">◷ ' + esc(M.daysRemainingLabel(date, todayStr)) + '</span>';
+}
+function groupInitial(name) {
+  const clean = String(name || '?').trim();
+  return esc(clean.length <= 2 ? clean.toUpperCase() : clean.slice(0, 1).toUpperCase());
+}
+function cardGroupHtml(g, todayStr) {
+  const open = expandedGroups.has(g.key);
+  return '<article class="group-card' + (g.overdue ? ' overdue' : '') + '">' +
+    '<div class="group-top"><div class="group-name"><span class="group-initial">' + groupInitial(g.name) + '</span>' + esc(g.name) + '</div>' +
+    '<span class="item-count">▭ ' + g.itemCount + (g.itemCount === 1 ? ' item' : ' itens') + '</span></div>' +
+    '<div class="group-total">' + fmt(g.total) + '</div>' +
+    '<div class="due-row">' + dueBadge(g.dueDate, todayStr) +
+    (g.closingDay ? '<span class="closing">fecha dia ' + g.closingDay + '</span>' : '') + '</div>' +
+    '<div class="group-actions"><button type="button" class="btn" data-toggle-group="' + esc(g.key) + '" aria-expanded="' + open + '">' +
+    (open ? 'Esconder itens' : 'Ver itens') + ' ›</button></div>' +
+    (open ? '<div class="group-items">' + g.items.map(d => debtItem(d, true)).join('') + '</div>' : '') +
+    '</article>';
+}
+function fixedBillHtml(b, todayStr) {
+  const d = b.debt;
+  const key = 'fixa|' + d.id;
+  const open = expandedGroups.has(key);
+  return '<article class="group-card' + (b.overdue ? ' overdue' : '') + '">' +
+    '<div class="group-top"><div class="group-name"><span class="group-initial">' + groupInitial(d.name) + '</span>' + esc(d.name) + '</div>' +
+    '<span class="item-count">todo mês</span></div>' +
+    '<div class="group-total">' + fmt(b.total) + '</div>' +
+    '<div class="due-row">' + dueBadge(b.dueDate, todayStr) +
+    '<span class="closing">' + (b.estimated ? 'valor estimado' : 'valor do mês') + (d.variable ? ' · varia' : '') + '</span></div>' +
+    '<div class="group-actions"><button type="button" class="btn primary" data-pay="' + d.id + '">Paguei</button>' +
+    '<button type="button" class="btn" data-real-value="' + d.id + '">Valor real</button>' +
+    '<button type="button" class="btn" data-toggle-group="' + esc(key) + '" aria-expanded="' + open + '">' + (open ? 'Esconder' : 'Detalhes') + ' ›</button></div>' +
+    (open ? '<div class="group-items">' + debtItem(d, true) + '</div>' : '') +
+    '</article>';
+}
+function renderGroups() {
+  const todayStr = today();
+  const groups = M.cardGroups(state, todayStr);
+  const fixed = M.fixedBills(state, todayStr);
+  const other = state.debts.filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && !M.isCardType(d.type) && d.type !== 'fixa' && !M.isDebitType(d.type));
+  const cardsHtml = groups.length ? groups.map(g => cardGroupHtml(g, todayStr)).join('') : '<div class="empty">Nenhuma fatura de cartão. Cadastre em Adicionar.</div>';
+  const fixedHtml = fixed.length ? fixed.map(b => fixedBillHtml(b, todayStr)).join('') : '<div class="empty">Nenhuma conta fixa. Água, luz e aluguel entram aqui.</div>';
+  $('#home-cards').innerHTML = cardsHtml;
+  $('#debts-cards').innerHTML = cardsHtml;
+  $('#home-fixed').innerHTML = fixedHtml;
+  $('#debts-fixed').innerHTML = fixedHtml;
+  $('#cards-count').textContent = groups.length ? groups.length + (groups.length === 1 ? ' fatura' : ' faturas') : '';
+  $('#home-other').innerHTML = other.length ? other.map(d => debtItem(d, true)).join('') : '';
+  $('#home-other-wrap').classList.toggle('hidden', !other.length);
+  return { groups, fixed, other };
 }
 function render() {
   const meta = M.computeMeta(state, today());
@@ -198,18 +259,11 @@ function render() {
     ? '<div class="deficit">🔴 ' + meta.overdue.length + ' vencida(s): ' + meta.overdue.map(e => esc(e.name) + ' ' + fmt(e.amount) + ' (' + fmtDate(e.date) + ')').join(' · ') + '</div>'
     : '';
 
-  let events = [];
-  state.debts.forEach(d => { events = events.concat(M.occurrences(d, state.cards, 3)); });
-  events = events.sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 12);
-  $('#timeline').innerHTML = events.length ? events.map(e =>
-    '<div class="item"><div class="head"><div class="name">' + esc(e.name) + '</div><div class="amount">' + fmt(e.amount) + '</div></div>' +
-    '<div class="sub">' + fmtDate(e.date) + (e.date < today() ? ' · <b>VENCIDA</b>' : '') + (e.installment ? ' · parcela ' + e.installment : '') + (e.estimated ? ' · valor estimado' : '') + '</div></div>'
-  ).join('') : '<div class="empty">Nada vencendo. Cadastre em Adicionar.</div>';
-
-  const ours = state.debts.filter(d => d.owner !== 'terceiro' && d.status !== 'quitada');
+  const grouped = renderGroups();
+  const ours = grouped.other;
+  $('#debts-list').innerHTML = ours.length ? ours.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma outra dívida.</div>';
   const third = state.debts.filter(d => d.owner === 'terceiro' && d.status !== 'quitada');
   const done = state.debts.filter(d => d.status === 'quitada');
-  $('#debts-list').innerHTML = ours.length ? ours.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma dívida cadastrada.</div>';
   $('#third-list').innerHTML = third.length ? third.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma de terceiro.</div>';
   $('#done-list').innerHTML = done.length ? done.map(d => debtItem(d, true)).join('') : '<div class="empty">Nenhuma quitada ainda.</div>';
 
@@ -251,6 +305,24 @@ function render() {
 }
 
 function bindDynamic() {
+  $$('[data-toggle-group]').forEach(b => b.onclick = () => {
+    const key = b.dataset.toggleGroup;
+    if (expandedGroups.has(key)) expandedGroups.delete(key); else expandedGroups.add(key);
+    render();
+  });
+  $$('[data-real-value]').forEach(b => b.onclick = () => {
+    const d = state.debts.find(x => x.id === b.dataset.realValue);
+    if (!d) return;
+    const current = M.fixedBills(state, today()).find(x => x.debt.id === d.id);
+    const v = prompt('Valor real de ' + d.name + ' este mês:', String(current ? current.total : d.amount).replace('.', ','));
+    if (v == null) return;
+    const amount = M.parseBRNumber(v);
+    if (amount == null || amount < 0) { toast('Valor inválido.'); return; }
+    const r = M.setFixedRealValue(state, d.id, amount, today());
+    if (!r.ok) { toast('Não consegui lançar o valor real.'); return; }
+    toast('Valor real lançado só neste mês.');
+    changed();
+  });
   $$('[data-pay]').forEach(b => b.onclick = () => {
     const d = state.debts.find(x => x.id === b.dataset.pay);
     if (!d) return;
@@ -402,11 +474,19 @@ $$('#manual-form .owner-btn').forEach(b => b.onclick = () => {
     x.classList.toggle('third', x === b && manualOwner === 'terceiro');
   });
 });
-$('#manual-type').onchange = e => {
-  const isCard = e.target.value === 'cartao';
+function syncManualType() {
+  const type = $('#manual-type').value;
+  const isCard = M.isCardType(type);
+  const hasInstallments = type === 'cartao_parcelado' || type === 'parcelada';
   $('#manual-card-wrap').classList.toggle('hidden', !isCard);
   $('#manual-purchase-wrap').classList.toggle('hidden', !isCard);
-};
+  $('#manual-installments-wrap').classList.toggle('hidden', !hasInstallments);
+  $('#manual-variable-wrap').classList.toggle('hidden', type !== 'fixa');
+  $('#manual-debit-warning').classList.toggle('hidden', type !== 'debito');
+  $('#manual-submit').textContent = type === 'debito' ? 'Entendi — não salvar como dívida' : 'Salvar dívida';
+}
+$('#manual-type').onchange = syncManualType;
+syncManualType();
 $('#manual-form').onsubmit = e => {
   e.preventDefault();
   const f = e.target.elements;
@@ -414,25 +494,32 @@ $('#manual-form').onsubmit = e => {
   if (!f.name.value.trim()) { toast('Informe o nome.'); return; }
   if (amount == null || amount <= 0) { toast('Valor inválido.'); return; }
   const type = f.type.value;
-  const curI = Math.max(1, parseInt(f.currentInstallment.value, 10) || 1);
-  const totI = type === 'fixa' || type === 'avulsa' ? 1 : Math.max(1, parseInt(f.totalInstallments.value, 10) || 1);
+  if (type === 'debito') {
+    toast('Débito não foi salvo como dívida: já saiu da conta e fica fora da meta.');
+    e.target.reset();
+    syncManualType();
+    return;
+  }
+  const hasInstallments = type === 'cartao_parcelado' || type === 'parcelada';
+  const curI = hasInstallments ? Math.max(1, parseInt(f.currentInstallment.value, 10) || 1) : 1;
+  const totI = hasInstallments ? Math.max(1, parseInt(f.totalInstallments.value, 10) || 1) : 1;
   if (curI > totI) { toast('Parcela atual maior que o total.'); return; }
+  if (type === 'cartao_parcelado' && totI < 2) { toast('Cartão parcelado precisa de pelo menos 2 parcelas.'); return; }
   const debt = {
     id: uid('d'), name: f.name.value.trim(), category: f.category.value, type,
     amount, currentInstallment: curI, totalInstallments: totI,
     nextDue: f.nextDue.value || null, dueDay: f.nextDue.value ? +f.nextDue.value.slice(8, 10) : null,
-    cardId: type === 'cartao' ? (f.cardId.value || null) : null,
-    purchaseDate: type === 'cartao' ? (f.purchaseDate.value || today()) : null,
-    variable: !!f.variable.checked, owner: manualOwner, status: 'ativa', partialPaid: 0,
+    cardId: M.isCardType(type) ? (f.cardId.value || null) : null,
+    purchaseDate: M.isCardType(type) ? (f.purchaseDate.value || today()) : null,
+    variable: type === 'fixa' && !!f.variable.checked, owner: manualOwner, status: 'ativa', partialPaid: 0,
     paidMonths: [], realValues: {}
   };
-  if (type === 'cartao' && !debt.cardId) { toast('Cadastre o cartão em Ajustes primeiro.'); return; }
-  if (!debt.nextDue && type !== 'cartao') { toast('Informe o próximo vencimento.'); return; }
+  if (M.isCardType(type) && !debt.cardId) { toast('Cadastre o cartão em Ajustes primeiro.'); return; }
+  if (!debt.nextDue && !M.isCardType(type)) { toast('Informe o próximo vencimento.'); return; }
   if (M.isDuplicate(state, debt) && !confirm('Já existe dívida igual. Salvar mesmo assim?')) return;
   state.debts.push(debt);
   e.target.reset();
-  $('#manual-card-wrap').classList.add('hidden');
-  $('#manual-purchase-wrap').classList.add('hidden');
+  syncManualType();
   toast('Dívida salva.');
   changed();
 };
@@ -454,32 +541,77 @@ $('#copy-prompt').onclick = async () => {
     toast('Não consegui copiar sozinho — selecionei o prompt, copia na mão.');
   }
 };
+const PREVIEW_TYPES = [
+  ['', 'Escolha o tipo — o print não deixou claro'],
+  ['fixa', 'Conta fixa mensal (água, luz, aluguel…)'],
+  ['cartao_parcelado', 'Cartão de crédito parcelado'],
+  ['cartao_avista', 'Cartão de crédito à vista (sem parcela)'],
+  ['parcelada', 'Parcelada fora do cartão'],
+  ['avulsa', 'Avulsa / uma vez'],
+  ['debito', 'Débito — já saiu da conta, fora da meta']
+];
+function previewTypeLabel(type) {
+  const found = PREVIEW_TYPES.find(x => x[0] === type);
+  return found ? found[1] : 'Tipo não informado';
+}
 function renderPreview() {
   const box = $('#import-preview');
   if (!previewItems.length) { box.innerHTML = '<div class="empty">Nada reconhecido. Confira se colou a resposta inteira da IA.</div>'; return; }
-  const oursTotal = M.round2(previewItems.filter(i => i.owner === 'nossa' && !i.duplicate).reduce((a, i) => a + (i.amount || 0), 0));
-  const skipped = previewItems.filter(i => i.duplicate || i.amount == null).length;
+  const totals = M.previewTotals(previewItems);
   box.innerHTML = '<h2>Confira antes de salvar (' + previewItems.length + ')</h2>' +
-    '<p class="muted">Todas já vêm como <b>É nossa</b> — só aperte <b>Não é nossa</b> nas de terceiro. Total mensal nosso: <b>' + fmt(oursTotal) + '</b>' +
-    (skipped ? ' · ' + skipped + ' não entra(m) (duplicada ou sem valor)' : '') + '</p>' +
-    previewItems.map((i, idx) =>
-      '<div class="item"><div class="head"><div class="name">' + esc(i.name) + '</div><div class="amount">' + fmt(i.amount || 0) + '</div></div>' +
-      '<div class="sub">' + esc(i.category) + ' · ' + i.type + (i.totalInstallments > 1 ? ' · parcela ' + i.currentInstallment + '/' + i.totalInstallments : '') +
+    '<p class="muted">Todas já vêm como <b>É nossa</b> — só aperte <b>Não é nossa</b> nas de terceiro. ' +
+    'Confira o <b>tipo</b> de cada uma. Total mensal nosso: <b>' + fmt(totals.ours) + '</b>' +
+    (totals.debit ? ' · débito fora da meta: <b>' + fmt(totals.debit) + '</b>' : '') +
+    (totals.skipped ? ' · ' + totals.skipped + ' não entra(m) como dívida' : '') + '</p>' +
+    previewItems.map((i, idx) => {
+      const isDebit = M.isDebitType(i.type);
+      return '<div class="item' + (isDebit ? ' preview-debit' : '') + '">' +
+      '<div class="head"><div class="name">' + esc(i.name) + '</div><div class="amount">' + fmt(i.amount || 0) + '</div></div>' +
+      '<div class="sub">' + esc(i.category) + ' · ' + esc(previewTypeLabel(i.type)) +
+      (i.totalInstallments > 1 ? ' · parcela ' + i.currentInstallment + '/' + i.totalInstallments : '') +
       (i.nextDue ? ' · vence ' + fmtDate(i.nextDue) : (i.dueDay ? ' · vence dia ' + i.dueDay : ' · <b>sem vencimento no print</b>')) +
       (i.cardName ? ' · cartão ' + esc(i.cardName) + (i.closingDay ? ' (fecha ' + i.closingDay + ')' : '') : '') +
       (i.duplicate ? ' · <b>já existe — não entra de novo</b>' : '') + '</div>' +
+      (isDebit ? '<div class="debit-note">Débito: já saiu da conta. Não é dívida, não é fatura e fica fora do total e da meta. Por padrão, não será salvo.</div>' : '') +
+      (i.needsTypeReview ? '<div class="debit-note">O print não deixou o tipo claro. Confira abaixo antes de salvar — nada foi adivinhado.</div>' : '') +
+      '<label class="preview-type">Tipo<select data-prev-type="' + idx + '">' +
+        PREVIEW_TYPES.map(([value, label]) => '<option value="' + value + '"' + (i.type === value ? ' selected' : '') + '>' + esc(label) + '</option>').join('') +
+      '</select></label>' +
+      (M.isCardType(i.type) ? '<label>Nome do cartão<input data-prev-card="' + idx + '" value="' + esc(i.cardName || '') + '" placeholder="Ex.: Nubank"></label>' : '') +
       (i.amount == null ? '<label>Valor da parcela<input inputmode="decimal" data-prev-amount="' + idx + '" placeholder="Ex.: 99,90"></label>' : '') +
-      (!i.nextDue && !i.dueDay ? '<label>Próximo vencimento<input type="date" data-prev-due="' + idx + '"></label>' : '') +
-      '<div class="owner-toggle">' +
-      '<button type="button" class="owner-btn' + (i.owner === 'nossa' ? ' selected' : '') + '" data-prev-owner="' + idx + ':nossa">É nossa</button>' +
-      '<button type="button" class="owner-btn' + (i.owner === 'terceiro' ? ' selected third' : '') + '" data-prev-owner="' + idx + ':terceiro">Não é nossa</button>' +
-      '</div></div>'
-    ).join('') +
+      (!i.nextDue && !i.dueDay && !isDebit ? '<label>Próximo vencimento<input type="date" data-prev-due="' + idx + '"></label>' : '') +
+      (isDebit
+        ? '<button type="button" class="btn include-btn" data-prev-include="' + idx + '">' + (i.include ? 'Salvar como débito separado (fora da meta)' : 'Descartado — não salvar como dívida') + '</button>'
+        : '<div class="owner-toggle">' +
+          '<button type="button" class="owner-btn' + (i.owner === 'nossa' ? ' selected' : '') + '" data-prev-owner="' + idx + ':nossa">É nossa</button>' +
+          '<button type="button" class="owner-btn' + (i.owner === 'terceiro' ? ' selected third' : '') + '" data-prev-owner="' + idx + ':terceiro">Não é nossa</button>' +
+          '</div>' +
+          '<button type="button" class="btn include-btn" data-prev-include="' + idx + '">' + (i.include ? 'Vai salvar — toque para descartar' : 'Descartado — toque para salvar') + '</button>') +
+      '</div>';
+    }).join('') +
     '<button id="save-import" class="btn primary big">Salvar as conferidas</button>';
   $$('[data-prev-owner]').forEach(b => b.onclick = () => {
     const [idx, owner] = b.dataset.prevOwner.split(':');
     previewItems[+idx].owner = owner;
     renderPreview();
+  });
+  $$('[data-prev-type]').forEach(sel => sel.onchange = () => {
+    const i = previewItems[+sel.dataset.prevType];
+    i.type = sel.value;
+    i.needsTypeReview = !i.type || (i.type === 'fixa' && !!i.cardName);
+    i.include = !!i.type && !M.isDebitType(i.type);
+    if (i.type === 'cartao_avista' || i.type === 'fixa' || i.type === 'debito' || i.type === 'avulsa') {
+      i.currentInstallment = 1; i.totalInstallments = 1;
+    }
+    renderPreview();
+  });
+  $$('[data-prev-include]').forEach(b => b.onclick = () => {
+    const i = previewItems[+b.dataset.prevInclude];
+    i.include = !i.include;
+    renderPreview();
+  });
+  $$('[data-prev-card]').forEach(inp => inp.oninput = () => {
+    previewItems[+inp.dataset.prevCard].cardName = inp.value.trim() || null;
   });
   $$('[data-prev-amount]').forEach(inp => inp.oninput = () => {
     previewItems[+inp.dataset.prevAmount].amount = M.parseBRNumber(inp.value);
@@ -490,11 +622,11 @@ function renderPreview() {
     i.dueDay = inp.value ? +inp.value.slice(8, 10) : null;
   });
   $('#save-import').onclick = () => {
-    let saved = 0, skippedNow = 0;
+    let saved = 0, skippedNow = 0, debitsKept = 0;
     previewItems.forEach(i => {
-      if (i.duplicate || i.amount == null || i.amount <= 0) { skippedNow++; return; }
+      if (!i.include || i.duplicate || i.amount == null || i.amount <= 0 || !i.type) { skippedNow++; return; }
       let cardId = null;
-      const cardName = M.cleanName(i.cardName || '');
+      const cardName = M.isCardType(i.type) ? M.cleanName(i.cardName || '') : '';
       if (cardName && /[a-z0-9]/i.test(cardName)) {
         let card = state.cards.find(c => M.normalizeText(c.name) === M.normalizeText(cardName));
         if (!card) {
@@ -506,9 +638,6 @@ function renderPreview() {
         }
         cardId = card.id;
       }
-      /* Cartão importado sem data: vencimento é a próxima ocorrência
-         do dia informado. NUNCA purchaseDate=hoje, que empurraria a
-         fatura atual para o mês seguinte. */
       const dueDay = i.dueDay || (i.nextDue ? +i.nextDue.slice(8, 10) : null);
       const nextDue = i.nextDue || M.nextDueFromDay(dueDay, today());
       state.debts.push({
@@ -516,28 +645,23 @@ function renderPreview() {
         currentInstallment: i.currentInstallment, totalInstallments: i.totalInstallments,
         nextDue, dueDay,
         cardId, purchaseDate: null,
-        variable: i.type === 'fixa', owner: i.owner, status: 'ativa', partialPaid: 0, paidMonths: [], realValues: {}
+        variable: i.type === 'fixa', owner: i.owner, status: M.isDebitType(i.type) ? 'quitada' : 'ativa',
+        finishedAt: M.isDebitType(i.type) ? today() : undefined,
+        partialPaid: 0, paidMonths: [], realValues: {}
       });
-      saved++;
+      if (M.isDebitType(i.type)) debitsKept++; else saved++;
     });
     previewItems = [];
     $('#import-text').value = '';
     $('#import-preview').innerHTML = '';
-    toast(saved + ' dívida(s) salva(s)' + (skippedNow ? ' · ' + skippedNow + ' pulada(s)' : '') + '.');
+    toast(saved + ' dívida(s) salva(s)' +
+      (debitsKept ? ' · ' + debitsKept + ' débito(s) guardado(s) fora da meta' : '') +
+      (skippedNow ? ' · ' + skippedNow + ' pulada(s)' : '') + '.');
     changed();
   };
 }
 $('#parse-import').onclick = () => {
-  const seen = [];
-  previewItems = M.parseImport($('#import-text').value).map(i => {
-    const dupState = M.isDuplicate(state, i);
-    const dupBatch = seen.some(x => M.normalizeText(x.name) === M.normalizeText(i.name) &&
-      M.round2(x.amount) === M.round2(i.amount) &&
-      x.totalInstallments === i.totalInstallments &&
-      x.currentInstallment === i.currentInstallment);
-    seen.push(i);
-    return Object.assign(i, { duplicate: dupState || dupBatch });
-  });
+  previewItems = M.preparePreviewItems(state, M.parseImport($('#import-text').value));
   renderPreview();
   $('#import-preview').scrollIntoView({ behavior: 'smooth' });
 };

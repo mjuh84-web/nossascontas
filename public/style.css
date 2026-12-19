@@ -71,3 +71,54 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   .tab{font-size:13px;padding:0 2px}
   .item .amount{font-size:18px}
 }
+
+/* Layout aprovado 2026-12-19: total do cartão primeiro */
+body{background:#050505}
+.top{background:#050505;border-bottom:1px solid #222}
+.brand{text-transform:uppercase;letter-spacing:.03em;font-size:18px}
+.hero{background:#ffd400;color:#000;border:none;border-radius:24px;text-align:left;padding:22px;box-shadow:0 10px 30px rgba(255,212,0,.12)}
+.hero .label{color:#111;font-weight:900}
+.hero .meta{color:#000;font-size:58px}
+.hero .muted{color:#222;font-size:16px;line-height:1.45}
+.hero input{background:#fff;color:#000;border-color:#c9a900}
+.hero .btn.primary{background:#000;color:#ffd400;border-color:#000}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:24px}
+.section-head h2{margin:0;font-size:22px;text-transform:uppercase;letter-spacing:.04em;border-bottom:3px solid #ffd400;padding-bottom:5px}
+.group-card{background:#141414;border:1px solid #2c2c2c;border-left:6px solid #ffd400;border-radius:22px;padding:18px;margin:14px 0;overflow:hidden}
+.group-card.overdue{border-color:#ff5252;border-left-color:#ff5252;background:#210b0b}
+.group-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.group-name{display:flex;align-items:center;gap:12px;font-size:24px;font-weight:900;overflow-wrap:anywhere}
+.group-initial{display:inline-flex;align-items:center;justify-content:center;min-width:52px;height:52px;padding:0 8px;border:2px solid #ffd400;border-radius:50%;color:#ffd400;font-size:20px}
+.item-count{border:1px solid #444;border-radius:999px;padding:8px 12px;color:#ddd;font-weight:700;white-space:nowrap}
+.group-total{font-size:44px;line-height:1.05;font-weight:950;margin:16px 0 14px;overflow-wrap:anywhere}
+.due-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.due-badge{display:inline-flex;align-items:center;min-height:52px;background:#ffd400;color:#000;border-radius:14px;padding:10px 16px;font-size:22px;font-weight:950;letter-spacing:.01em;white-space:nowrap}
+.overdue .due-badge{background:#ff5252;color:#fff}
+.days-badge{display:inline-flex;align-items:center;min-height:52px;border:2px solid #8a7300;border-radius:999px;padding:9px 15px;font-size:19px;font-weight:850;color:#fff;white-space:nowrap}
+.days-badge b{color:#ffd400;margin:0 4px}
+.closing{color:#aaa;font-size:15px}
+.group-actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.group-actions .btn{flex:1}
+.group-items{margin-top:14px;border-top:1px solid #333;padding-top:4px}
+.group-items .item{background:#0d0d0d}
+.month-grid{margin-top:18px}
+.month-card{border-radius:20px}
+.month-card .num{font-size:27px}
+.tab{min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.tab span{font-size:22px;line-height:1}
+.add-tab span{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:#ffd400;color:#000;font-size:30px;font-weight:900}
+.preview-type{margin:12px 0;font-weight:700}
+.preview-type select{margin-top:6px}
+.preview-debit{border:2px solid #777;background:#191919}
+.debit-note{background:#333;border:1px solid #777;border-radius:12px;padding:12px;margin:12px 0;line-height:1.45;font-weight:700}
+.include-btn{width:100%;margin-top:10px}
+@media(max-width:480px){
+  .hero{padding:18px}.hero .meta{font-size:48px}
+  .group-card{padding:16px}.group-name{font-size:21px}.group-initial{min-width:46px;height:46px}
+  .group-total{font-size:38px}.due-badge{font-size:20px;min-height:50px;padding:9px 13px}
+  .days-badge{font-size:17px;min-height:50px;padding:8px 12px}
+  .item-count{font-size:14px;padding:7px 10px}
+  .month-card .num{font-size:22px}
+  .tab{font-size:12px}.tab span{font-size:20px}.add-tab span{width:38px;height:38px}
+}
+@media(min-width:768px){.group-total{font-size:50px}.due-badge{font-size:24px}}

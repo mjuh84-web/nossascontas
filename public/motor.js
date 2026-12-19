@@ -44,6 +44,16 @@
   function cleanName(v) {
     return String(v == null ? '' : v).replace(/\\([*_`~])/g, '$1').replace(/\\+$/g, '').replace(/\s+/g, ' ').trim();
   }
+  const DEBT_TYPES = ['fixa', 'cartao_parcelado', 'cartao_avista', 'parcelada', 'avulsa', 'debito'];
+  function isCardType(type) { return type === 'cartao' || type === 'cartao_parcelado' || type === 'cartao_avista'; }
+  function isDebitType(type) { return type === 'debito'; }
+  function normalizeDebtType(type, totalInstallments, cardId) {
+    const total = Math.max(1, parseInt(totalInstallments, 10) || 1);
+    if (DEBT_TYPES.includes(type)) return type;
+    if (type === 'cartao') return total > 1 ? 'cartao_parcelado' : 'cartao_avista';
+    if (cardId) return total > 1 ? 'cartao_parcelado' : 'cartao_avista';
+    return 'avulsa';
+  }
   function validDay(v) {
     const n = parseInt(v, 10);
     return n >= 1 && n <= 31 ? n : null;
@@ -84,12 +94,12 @@
       return Object.assign({}, d, {
         id: String(d.id || ''), name: cleanName(d.name),
         category: cleanName(d.category) || 'Outros',
-        type: ['parcelada', 'fixa', 'cartao', 'avulsa'].includes(d.type) ? d.type : 'avulsa',
+        type: normalizeDebtType(d.type, total, d.cardId && cardIds.has(String(d.cardId)) ? String(d.cardId) : null),
         amount: Math.max(0, round2(d.amount)),
         currentInstallment: cur, totalInstallments: total,
         nextDue: parseISO(d.nextDue) ? String(d.nextDue).slice(0, 10) : null,
         dueDay: validDay(d.dueDay),
-        cardId: d.cardId && cardIds.has(String(d.cardId)) ? String(d.cardId) : null,
+        cardId: isCardType(normalizeDebtType(d.type, total, d.cardId)) && d.cardId && cardIds.has(String(d.cardId)) ? String(d.cardId) : null,
         purchaseDate: parseISO(d.purchaseDate) ? String(d.purchaseDate).slice(0, 10) : null,
         variable: !!d.variable,
         owner: d.owner === 'terceiro' ? 'terceiro' : 'nossa',
@@ -131,7 +141,7 @@
        compra: compra importada sem data NÃO pode empurrar a fatura
        atual para o mês seguinte usando "hoje" como data da compra. */
     if (debt.nextDue) return debt.nextDue;
-    if (debt.type === 'cartao' && debt.cardId && debt.purchaseDate) {
+    if (isCardType(debt.type) && debt.cardId && debt.purchaseDate) {
       const card = (cards || []).find(c => c.id === debt.cardId);
       if (card && card.closingDay && card.dueDay) {
         const first = invoiceDueDate(debt.purchaseDate, card.closingDay, card.dueDay);
@@ -143,7 +153,7 @@
     return null;
   }
   function debtDueDay(debt, cards) {
-    if (debt.type === 'cartao' && debt.cardId) {
+    if (isCardType(debt.type) && debt.cardId) {
       const card = (cards || []).find(c => c.id === debt.cardId);
       if (card) return card.dueDay;
     }
@@ -164,7 +174,7 @@
 
   /* Ocorrências futuras (vencimentos) de uma dívida nossa e ativa. */
   function occurrences(debt, cards, horizonMonths) {
-    if (debt.owner === 'terceiro' || debt.status === 'quitada') return [];
+    if (debt.owner === 'terceiro' || debt.status === 'quitada' || isDebitType(debt.type)) return [];
     const next = debtNextDue(debt, cards);
     if (!next) return [];
     const day = debtDueDay(debt, cards) || +next.slice(8, 10);
@@ -274,12 +284,12 @@
     return { thisMonth: sum(mk), nextMonth: sum(nextMk) };
   }
   function totalDebts(state) {
-    return round2((state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && d.type !== 'fixa')
+    return round2((state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && d.type !== 'fixa' && !isDebitType(d.type))
       .reduce((a, d) => a + debtRemainingTotal(d), 0));
   }
   function byCategory(state) {
     const map = {};
-    (state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada').forEach(d => {
+    (state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && !isDebitType(d.type)).forEach(d => {
       const k = d.category || 'Outros';
       map[k] = round2((map[k] || 0) + (d.amount || 0));
     });
@@ -291,7 +301,7 @@
      pelo valor real informado, sem quebrar a estimativa seguinte. */
   function applyPayment(state, debtId, amount, dateISO, realValue) {
     const debt = (state.debts || []).find(d => d.id === debtId);
-    if (!debt || debt.owner === 'terceiro' || debt.status === 'quitada') return { ok: false, error: 'Dívida não pagável.' };
+    if (!debt || debt.owner === 'terceiro' || debt.status === 'quitada' || isDebitType(debt.type)) return { ok: false, error: 'Dívida não pagável.' };
     let pay = round2(amount);
     if (!(pay > 0)) return { ok: false, error: 'Valor inválido.' };
     state.payments = state.payments || [];
@@ -339,6 +349,81 @@
     return { ok: true, finished: debt.status === 'quitada', paid: pay, excess };
   }
 
+
+  function daysRemaining(dateISO, today) {
+    if (!parseISO(dateISO) || !parseISO(today)) return null;
+    return diffDays(today, dateISO);
+  }
+  function daysRemainingLabel(dateISO, today) {
+    const n = daysRemaining(dateISO, today);
+    if (n == null) return 'sem vencimento';
+    if (n < -1) return 'vencido há ' + Math.abs(n) + ' dias';
+    if (n === -1) return 'vencido ontem';
+    if (n === 0) return 'vence hoje';
+    if (n === 1) return 'vence amanhã';
+    return 'faltam ' + n + ' dias';
+  }
+  function currentAmount(debt, today) {
+    if (debt.type === 'fixa') {
+      const occ = occurrences(debt, [], 2);
+      return occ.length ? occ[0].amount : round2(debt.amount || 0);
+    }
+    return round2(Math.max(0, (debt.amount || 0) - (debt.partialPaid || 0)));
+  }
+  /* Cartão agrupado pela próxima fatura: total que tem que pagar do
+     cartão todo naquele vencimento. Terceiro, quitada e débito fora.
+     Parcelas futuras do mesmo cartão formam o grupo do vencimento delas. */
+  function cardGroups(state, today) {
+    const groups = new Map();
+    (state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && !isDebitType(d.type) && isCardType(d.type))
+      .forEach(d => {
+        const due = debtNextDue(d, state.cards, today);
+        const card = (state.cards || []).find(c => c.id === d.cardId) || null;
+        const key = (card ? card.id : 'sem-cartao') + '|' + (due || 'sem-data');
+        if (!groups.has(key)) {
+          groups.set(key, {
+            key, cardId: card ? card.id : null,
+            name: card ? card.name : 'Cartão sem cadastro',
+            closingDay: card ? card.closingDay : null,
+            dueDay: card ? card.dueDay : debtDueDay(d, state.cards),
+            dueDate: due, daysRemaining: daysRemaining(due, today),
+            daysLabel: daysRemainingLabel(due, today),
+            total: 0, itemCount: 0, items: [], overdue: !!(due && due < today)
+          });
+        }
+        const g = groups.get(key);
+        g.total = round2(g.total + currentAmount(d, today));
+        g.itemCount++;
+        g.items.push(d);
+      });
+    return Array.from(groups.values()).sort((a, b) =>
+      String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')) || a.name.localeCompare(b.name));
+  }
+  function fixedBills(state, today) {
+    return (state.debts || []).filter(d => d.owner !== 'terceiro' && d.status !== 'quitada' && d.type === 'fixa')
+      .map(d => {
+        const occ = occurrences(d, state.cards, 2);
+        const due = occ.length ? occ[0].date : debtNextDue(d, state.cards, today);
+        return {
+          debt: d, dueDate: due, daysRemaining: daysRemaining(due, today),
+          daysLabel: daysRemainingLabel(due, today),
+          total: occ.length ? occ[0].amount : round2(d.amount || 0),
+          estimated: occ.length ? !!occ[0].estimated : !!d.variable,
+          overdue: !!(due && due < today)
+        };
+      }).sort((a, b) => String(a.dueDate || '9999-12-31').localeCompare(String(b.dueDate || '9999-12-31')));
+  }
+  function setFixedRealValue(state, debtId, value, today) {
+    const debt = (state.debts || []).find(d => d.id === debtId);
+    const amount = round2(value);
+    if (!debt || debt.type !== 'fixa' || debt.owner === 'terceiro' || !(amount >= 0)) return { ok: false };
+    const due = debtNextDue(debt, state.cards, today);
+    if (!due) return { ok: false };
+    debt.realValues = debt.realValues || {};
+    debt.realValues[monthKey(due)] = amount;
+    return { ok: true, month: monthKey(due), amount };
+  }
+
   function simulate(state, today, price, installments, firstDueISO) {
     const n = Math.max(1, installments || 1);
     const monthly = round2(price / n);
@@ -353,21 +438,29 @@
 
   /* ---------- Importação via IA ---------- */
   const PROMPT_IA = [
-    'Você vai ler prints de banco/cartão e devolver SOMENTE blocos neste formato, um por dívida, separados por uma linha com --- .',
-    'Não escreva explicação, título nem texto fora dos blocos. Não invente valor, data ou parcela que não estiver no print: deixe o campo vazio.',
+    'Você vai ler prints de banco/cartão e devolver SOMENTE blocos neste formato, um por lançamento, separados por uma linha com --- .',
+    'Não escreva explicação, título nem texto fora dos blocos. Não invente valor, data, parcela nem tipo que não estiver no print: deixe o campo vazio.',
     'Capture TUDO que aparecer no print, mesmo que pareça de outra pessoa.',
     'Sem markdown, sem negrito e sem barra invertida no fim das linhas.',
-    'Em compra de cartão, preencha VENCIMENTO_DIA e FECHAMENTO_DIA sempre que aparecerem; PROXIMO_VENCIMENTO é a data da fatura atual.',
+    'Classifique o TIPO com rigor:',
+    '- fixa: somente conta recorrente mensal, como água, luz, internet ou aluguel. Compra no cartão NUNCA é fixa.',
+    '- cartao_parcelado: compra no crédito com parcelas.',
+    '- cartao_avista: compra no crédito sem parcela, que entra inteira na fatura daquele mês.',
+    '- parcelada: parcelamento fora de cartão de crédito.',
+    '- avulsa: dívida única fora de cartão e que não se repete todo mês.',
+    '- debito: compra/pagamento no débito, que já saiu da conta. Não é dívida nem fatura.',
+    'Se o print não deixar o tipo claro, deixe TIPO vazio. Não adivinhe.',
+    'Em compra de cartão, preencha CARTAO, VENCIMENTO_DIA e FECHAMENTO_DIA sempre que aparecerem; PROXIMO_VENCIMENTO é a data da fatura atual.',
     '',
-    'NOME: nome da dívida ou compra',
+    'NOME: nome da dívida, conta ou compra',
     'CATEGORIA: Moradia, Transporte, Cartão, Alimentação, Saúde, Educação ou Outros',
-    'TIPO: parcelada, fixa, cartao ou avulsa',
-    'VALOR_PARCELA: valor de cada parcela ou do mês, só número, ex.: 299,90',
+    'TIPO: fixa, cartao_parcelado, cartao_avista, parcelada, avulsa ou debito',
+    'VALOR_PARCELA: valor de cada parcela, da fatura ou do mês, só número, ex.: 299,90',
     'PARCELA_ATUAL: número da parcela atual, ex.: 3',
     'TOTAL_PARCELAS: total de parcelas, ex.: 10',
     'VENCIMENTO_DIA: dia do mês que vence, ex.: 15',
     'PROXIMO_VENCIMENTO: data no formato dd/mm/aaaa',
-    'CARTAO: nome do cartão, se for compra no cartão',
+    'CARTAO: nome do cartão, se for compra no crédito',
     'FECHAMENTO_DIA: dia de fechamento do cartão, se aparecer',
     '---'
   ].join('\n');
@@ -438,16 +531,22 @@
       if (pm) { cur = cur || +pm[1]; total = total || +pm[2]; }
       total = Math.max(1, total || 1);
       cur = Math.min(total, Math.max(1, cur || 1));
-      let type = normalizeText(fields.TIPO || '');
-      if (type.includes('fixa')) type = 'fixa';
-      else if (type.includes('cartao')) type = 'cartao';
-      else if (type.includes('parcel')) type = 'parcelada';
-      else if (type.includes('avulsa') || type.includes('unica')) type = 'avulsa';
-      else type = '';
+      const rawType = normalizeText(fields.TIPO || '');
       const rawCard = cleanName(fields.CARTAO || '');
       const cardName = rawCard && /[a-z0-9]/i.test(rawCard) ? rawCard : null;
-      if (cardName && type !== 'fixa') type = 'cartao';
-      if (!type) type = total > 1 ? 'parcelada' : 'avulsa';
+      let type = '';
+      if (rawType.includes('debito') || rawType === 'debit') type = 'debito';
+      else if (rawType.includes('fixa') || rawType.includes('recorrente')) type = 'fixa';
+      else if (rawType.includes('avista') || rawType.includes('a vista') || rawType.includes('sem parcela')) type = 'cartao_avista';
+      else if (rawType.includes('cartao') && (rawType.includes('parcel') || total > 1)) type = 'cartao_parcelado';
+      else if (rawType.includes('cartao') || rawType.includes('credito')) type = total > 1 ? 'cartao_parcelado' : 'cartao_avista';
+      else if (rawType.includes('parcel')) type = cardName ? 'cartao_parcelado' : 'parcelada';
+      else if (rawType.includes('avulsa') || rawType.includes('unica')) type = 'avulsa';
+      else if (total > 1) type = cardName ? 'cartao_parcelado' : 'parcelada';
+      /* Cartão sem parcela e sem tipo no print é ambíguo: pode ser
+         crédito à vista ou parcela não informada. Não inventa. */
+      const needsTypeReview = !type || (type === 'fixa' && !!cardName);
+      if (type === 'cartao_avista' || type === 'fixa' || type === 'debito' || type === 'avulsa') { cur = 1; total = 1; }
       let amount = parseBRNumber(fields.VALOR_PARCELA || fields.VALOR_MENSAL || fields.VALOR || fields.MENSALIDADE);
       if (amount == null && fields.VALOR_TOTAL) {
         const totalValue = parseBRNumber(fields.VALOR_TOTAL);
@@ -467,10 +566,40 @@
         nextDue: parseBRDate(fields.PROXIMO_VENCIMENTO || fields.VENCIMENTO),
         cardName,
         closingDay: validDay(fields.FECHAMENTO_DIA),
-        owner: 'nossa'
+        owner: 'nossa',
+        include: type !== 'debito' && !!type,
+        needsTypeReview
       });
     });
     return items;
+  }
+
+  function preparePreviewItems(state, items) {
+    const seen = [];
+    return (items || []).map(item => {
+      const duplicate = isDuplicate(state, item) || seen.some(x =>
+        normalizeText(x.name) === normalizeText(item.name) &&
+        round2(x.amount) === round2(item.amount) &&
+        (x.totalInstallments || 1) === (item.totalInstallments || 1) &&
+        (x.currentInstallment || 1) === (item.currentInstallment || 1) &&
+        x.type === item.type);
+      seen.push(item);
+      return Object.assign({}, item, {
+        duplicate,
+        include: item.include != null ? !!item.include : item.type !== 'debito' && !!item.type
+      });
+    });
+  }
+  function previewTotals(items) {
+    const list = items || [];
+    const sum = pred => round2(list.filter(pred).reduce((a, i) => a + (i.amount || 0), 0));
+    const payable = i => i.include && !i.duplicate && i.amount != null && i.type && !isDebitType(i.type);
+    return {
+      ours: sum(i => payable(i) && i.owner !== 'terceiro'),
+      third: sum(i => payable(i) && i.owner === 'terceiro'),
+      debit: sum(i => isDebitType(i.type)),
+      skipped: list.filter(i => !payable(i)).length
+    };
   }
   function isDuplicate(state, item) {
     return (state.debts || []).some(d => d.status !== 'quitada' &&
@@ -481,7 +610,8 @@
 
   return {
     cents, money, round2, parseISO, iso, todayISO, daysInMonth, addMonths, diffDays, monthKey,
-    emptyState, sanitizeState, normalizeText, cleanName, validDay, nextDueFromDay,
+    emptyState, sanitizeState, normalizeText, cleanName, validDay, nextDueFromDay, DEBT_TYPES, isCardType, isDebitType, normalizeDebtType,
+    daysRemaining, daysRemainingLabel, cardGroups, fixedBills, setFixedRealValue, preparePreviewItems, previewTotals,
     invoiceDueDate, debtNextDue, debtDueDay, debtEndDate, debtRemainingTotal,
     occurrences, incomeOccurrences, workdaysBetween, computeMeta, monthTotals, totalDebts,
     byCategory, applyPayment, simulate, PROMPT_IA, parseBRNumber, parseBRDate, parseImport, isDuplicate

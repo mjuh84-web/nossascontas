@@ -19,7 +19,7 @@
 </div>
 
 <header class="top">
-  <div class="brand">Dívidas <span>do Casal</span></div>
+  <div class="brand">👥 Dívidas <span>do Casal</span></div>
   <div id="sync" class="sync">carregando…</div>
 </header>
 
@@ -27,7 +27,7 @@
   <section id="screen-inicio" class="screen">
     <div id="overdue-box"></div>
     <div class="card hero">
-      <div class="label">Meta de hoje — faturar bruto</div>
+      <div class="label">🎯 Meta de hoje — faturar bruto</div>
       <div id="meta-value" class="meta">R$ 0,00</div>
       <div id="meta-detail" class="muted"></div>
       <div id="meta-deficit" class="deficit hidden"></div>
@@ -36,18 +36,28 @@
         <button id="earn-btn" class="btn primary">Registrar</button>
       </div>
     </div>
-    <div class="grid2">
-      <div class="card"><div class="label">Total das dívidas</div><div id="total-debts" class="num">R$ 0,00</div></div>
-      <div class="card"><div class="label">Guardado</div><div id="reserve-value" class="num">R$ 0,00</div></div>
-      <div class="card"><div class="label">Este mês</div><div id="this-month" class="num">R$ 0,00</div></div>
-      <div class="card"><div class="label">Mês que vem</div><div id="next-month" class="num">R$ 0,00</div></div>
+    <div class="section-head"><h2>Cartões</h2><span id="cards-count" class="muted"></span></div>
+    <div id="home-cards"></div>
+    <div class="section-head"><h2>Contas fixas</h2><span class="muted">todo mês</span></div>
+    <div id="home-fixed"></div>
+    <div id="home-other-wrap">
+      <div class="section-head"><h2>Outras dívidas</h2></div>
+      <div id="home-other"></div>
     </div>
-    <h2>Próximos vencimentos</h2>
-    <div id="timeline"></div>
+    <div class="grid2 month-grid">
+      <div class="card month-card"><div class="label">Este mês</div><div id="this-month" class="num">R$ 0,00</div></div>
+      <div class="card month-card"><div class="label">Mês que vem</div><div id="next-month" class="num">R$ 0,00</div></div>
+      <div class="card month-card"><div class="label">Total das dívidas</div><div id="total-debts" class="num">R$ 0,00</div></div>
+      <div class="card month-card"><div class="label">Guardado</div><div id="reserve-value" class="num">R$ 0,00</div></div>
+    </div>
   </section>
 
   <section id="screen-dividas" class="screen hidden">
-    <h2>Nossas dívidas</h2>
+    <div class="section-head"><h2>Cartões</h2><span class="muted">total da fatura primeiro</span></div>
+    <div id="debts-cards"></div>
+    <div class="section-head"><h2>Contas fixas</h2><span class="muted">água, luz, aluguel…</span></div>
+    <div id="debts-fixed"></div>
+    <h2>Outras dívidas</h2>
     <div id="debts-list"></div>
     <h2>De terceiros <span class="muted">(não conta em nada)</span></h2>
     <div id="third-list"></div>
@@ -78,26 +88,29 @@
       </label>
       <label>Tipo
         <select name="type" id="manual-type">
-          <option value="parcelada">Parcelada</option>
-          <option value="fixa">Conta fixa mensal (água, luz…)</option>
-          <option value="cartao">Compra no cartão</option>
+          <option value="cartao_parcelado">Cartão de crédito parcelado</option>
+          <option value="cartao_avista">Cartão de crédito à vista (sem parcela)</option>
+          <option value="fixa">Conta fixa mensal (água, luz, aluguel…)</option>
+          <option value="parcelada">Parcelada fora do cartão</option>
           <option value="avulsa">Avulsa / uma vez</option>
+          <option value="debito">Débito (já saiu da conta — não é dívida)</option>
         </select>
       </label>
       <label>Valor da parcela / do mês<input name="amount" inputmode="decimal" required placeholder="299,90"></label>
-      <div class="grid2">
+      <div class="grid2" id="manual-installments-wrap">
         <label>Parcela atual<input name="currentInstallment" inputmode="numeric" value="1"></label>
         <label>Total de parcelas<input name="totalInstallments" inputmode="numeric" value="1"></label>
       </div>
       <label>Próximo vencimento<input name="nextDue" type="date"></label>
       <label id="manual-card-wrap" class="hidden">Cartão<select name="cardId" id="manual-card"></select></label>
       <label id="manual-purchase-wrap" class="hidden">Data da compra<input name="purchaseDate" type="date"></label>
-      <label class="check"><input type="checkbox" name="variable"> Valor varia todo mês (luz, água)</label>
+      <label class="check" id="manual-variable-wrap"><input type="checkbox" name="variable"> Valor varia todo mês (luz, água)</label>
+      <div id="manual-debit-warning" class="warn hidden">Débito já saiu da conta: não é dívida, não é fatura e não entra na meta. Ao salvar, ele <b>não</b> será cadastrado como dívida.</div>
       <div class="owner-toggle" role="group" aria-label="Dono da dívida">
         <button type="button" class="owner-btn selected" data-owner="nossa">É nossa</button>
         <button type="button" class="owner-btn" data-owner="terceiro">Não é nossa</button>
       </div>
-      <button class="btn primary big" type="submit">Salvar dívida</button>
+      <button class="btn primary big" type="submit" id="manual-submit">Salvar dívida</button>
     </form>
   </section>
 
@@ -165,11 +178,11 @@
 </main>
 
 <nav class="tabbar" aria-label="Telas">
-  <button data-screen="inicio" class="tab selected">Início</button>
-  <button data-screen="dividas" class="tab">Dívidas</button>
-  <button data-screen="adicionar" class="tab">Adicionar</button>
-  <button data-screen="gastos" class="tab">Gastos</button>
-  <button data-screen="ajustes" class="tab">Ajustes</button>
+  <button data-screen="inicio" class="tab selected"><span>⌂</span>Início</button>
+  <button data-screen="dividas" class="tab"><span>▭</span>Cartões</button>
+  <button data-screen="adicionar" class="tab add-tab"><span>+</span>Adicionar</button>
+  <button data-screen="gastos" class="tab"><span>◔</span>Gastos</button>
+  <button data-screen="ajustes" class="tab"><span>⚙</span>Ajustes</button>
 </nav>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <script src="motor.js"></script>
